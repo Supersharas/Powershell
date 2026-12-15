@@ -1,0 +1,1 @@
+Copy failed: {"odata.error":{"code":"-2147213276, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Null value for source item at <ScrubbedUrl>"}}}
