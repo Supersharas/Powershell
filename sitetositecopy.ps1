@@ -1,112 +1,152 @@
 
-# ==========================================
+# ============================================================
 # SharePoint Online - Site to Site Copy
-# ==========================================
+# PnP.PowerShell
+# ============================================================
 
 # Configuration
-$SourceSite      = "https://tenant.sharepoint.com/sites/SourceSite"
-$DestinationSite = "https://tenant.sharepoint.com/sites/DestinationSite"
+$SourceSite      = "https://tenant.sharepoint.com/sites/Source"
+$DestinationSite = "https://tenant.sharepoint.com/sites/Destination"
 
-# Source folder (server-relative URL)
-$SourceFolder = "/sites/SourceSite/Shared Documents/ProjectData"
+$SourceLibrary      = "Documents"
+$DestinationLibrary = "Documents"
 
-# Destination library (server-relative URL)
-$DestinationFolder = "/sites/DestinationSite/Shared Documents"
+$LogFolder = "C:\Temp\SPMigration"
+$LogFile   = Join-Path $LogFolder "CopyLog.csv"
 
-# Authentication - Entra ID application Client ID
-$ClientId = "YOUR-ENTRA-APP-CLIENT-ID"
+$MaxRetries = 3
 
-# Settings
-$Overwrite = $false
-$IgnoreVersionHistory = $false
+# Create log folder
+if (!(Test-Path $LogFolder)) {
+    New-Item -ItemType Directory -Path $LogFolder -Force |
+        Out-Null
+}
 
 # Logging
-$LogFolder = "C:\Temp\SPMigration"
-$LogFile = Join-Path $LogFolder "CopyLog.csv"
-
-New-Item -Path $LogFolder -ItemType Directory -Force |
-    Out-Null
-
 $Results = [System.Collections.Generic.List[object]]::new()
 
-$StartTime = Get-Date
+function Write-Log {
+    param(
+        [string]$File,
+        [string]$Status,
+        [string]$Message
+    )
 
+    $Results.Add([PSCustomObject]@{
+        Time    = Get-Date
+        File    = $File
+        Status  = $Status
+        Message = $Message
+    })
+
+    Write-Host "[$Status] $File - $Message" -ForegroundColor $(
+        if ($Status -eq "Success") { "Green" }
+        elseif ($Status -eq "Error") { "Red" }
+        else { "Yellow" }
+    )
+}
+
+# Connect to SharePoint
 try {
-    Write-Host "Connecting to source site..." -ForegroundColor Cyan
+    Write-Host "Connecting to source site..."
 
     $SourceConnection = Connect-PnPOnline `
         -Url $SourceSite `
         -Interactive `
-        -ClientId $ClientId `
         -ReturnConnection `
         -ErrorAction Stop
 
-    Write-Host "Connecting to destination site..." -ForegroundColor Cyan
+    Write-Host "Connecting to destination site..."
 
-    Connect-PnPOnline `
+    $DestinationConnection = Connect-PnPOnline `
         -Url $DestinationSite `
         -Interactive `
-        -ClientId $ClientId `
+        -ReturnConnection `
         -ErrorAction Stop
-
-    Write-Host "Starting copy operation..." -ForegroundColor Green
-
-    $CopyParams = @{
-        SourceUrl = $SourceFolder
-        TargetUrl = $DestinationFolder
-        Connection = $SourceConnection
-        Force = $true
-        ErrorAction = "Stop"
-    }
-
-    if ($Overwrite) {
-        $CopyParams.Overwrite = $true
-    }
-
-    if ($IgnoreVersionHistory) {
-        $CopyParams.IgnoreVersionHistory = $true
-    }
-
-    try {
-        Copy-PnPFile @CopyParams
-
-        $Results.Add([PSCustomObject]@{
-            Date   = Get-Date
-            Source = $SourceFolder
-            Target = $DestinationFolder
-            Status = "Success"
-            Error  = ""
-        })
-
-        Write-Host "Copy completed successfully." -ForegroundColor Green
-    }
-    catch {
-        $ErrorMessage = $_.Exception.Message
-
-        $Results.Add([PSCustomObject]@{
-            Date   = Get-Date
-            Source = $SourceFolder
-            Target = $DestinationFolder
-            Status = "Failed"
-            Error  = $ErrorMessage
-        })
-
-        Write-Host "Copy failed: $ErrorMessage" -ForegroundColor Red
-    }
 }
 catch {
-    Write-Host "Connection or initialisation error: $($_.Exception.Message)" `
-        -ForegroundColor Red
+    Write-Error "Connection failed: $($_.Exception.Message)"
+    return
 }
-finally {
-    $Results | Export-Csv -Path $LogFile -NoTypeInformation -Encoding UTF8
 
-    $Duration = (Get-Date) - $StartTime
+# Retrieve source files
+try {
+    Write-Host "Retrieving source files..."
 
-    Write-Host "`n========== COPY SUMMARY ==========" -ForegroundColor Cyan
-
-    $Results | Format-Table -AutoSize
-
-    Write-Host "Log: $LogFile"
-    Write-Host "Duration: $($Duration.ToString())"
+    $Files = Get-PnPListItem `
+        -List $SourceLibrary `
+        -PageSize 1000 `
+        -Fields "FileRef","FileLeafRef","FSObjType" `
+        -Connection $SourceConnection `
+        -ErrorAction Stop |
+        Where-Object { $_["FSObjType"] -eq 0 }
 }
+catch {
+    Write-Error "Unable to retrieve source files: $($_.Exception.Message)"
+    return
+}
+
+Write-Host "Found $($Files.Count) files to copy."
+
+# Copy files
+foreach ($File in $Files) {
+
+    $SourceFile = $File["FileRef"]
+
+    # Calculate relative path within source library
+    $LibraryRoot = "/sites/Source/$SourceLibrary"
+
+    $RelativePath = $SourceFile.Substring(
+        $LibraryRoot.Length
+    ).TrimStart("/")
+
+    $DestinationFile = "$DestinationLibrary/$RelativePath"
+
+    $Success = $false
+
+    for ($Attempt = 1; $Attempt -le $MaxRetries; $Attempt++) {
+
+        try {
+            Copy-PnPFile `
+                -SourceUrl $SourceFile `
+                -TargetUrl $DestinationFile `
+                -Overwrite `
+                -Force `
+                -Connection $DestinationConnection `
+                -ErrorAction Stop
+
+            Write-Log $SourceFile "Success" "Copied successfully"
+            $Success = $true
+            break
+        }
+        catch {
+            $ErrorMessage = $_.Exception.Message
+
+            Write-Log $SourceFile "Retry" `
+                "Attempt $Attempt/$MaxRetries - $ErrorMessage"
+
+            if ($Attempt -lt $MaxRetries) {
+                Start-Sleep -Seconds (5 * $Attempt)
+            }
+        }
+    }
+
+    if (!$Success) {
+        Write-Log $SourceFile "Error" `
+            "Failed after $MaxRetries attempts"
+    }
+}
+
+# Export results
+$Results | Export-Csv -Path $LogFile -NoTypeInformation
+
+# Summary
+$Successful = @($Results | Where-Object Status -eq "Success").Count
+$Failed     = @($Results | Where-Object Status -eq "Error").Count
+
+Write-Host "`n========== COPY SUMMARY ==========" -ForegroundColor Cyan
+Write-Host "Files found:  $($Files.Count)"
+Write-Host "Successful:   $Successful"
+Write-Host "Failed:       $Failed"
+Write-Host "Log file:     $LogFile"
+Write-Host "==================================" -ForegroundColor Cyan
