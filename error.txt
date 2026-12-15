@@ -1,17 +1,72 @@
-Copy file or folder '/sites/Beacon/Shared Documents/Beacon/Foundation Leeds - Master Spreadsheet.xlsx' to
-'/sites/BeaconNew/Test/Beacon/Foundation Leeds - Master Spreadsheet.xlsx'?
-[Y] Yes  [N] No  [S] Suspend  [?] Help (default is "Y"): y
-FAILED: /sites/Beacon/Shared Documents/Beacon/Foundation Leeds - Master Spreadsheet.xlsx
-{"odata.error":{"code":"-2147213249, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Failed to verify the existence of destination location at 'https://commlinksnorthern.sharepoint.com/sites/BeaconNew/Test/Beacon/Foundation Leeds - Master Spreadsheet.xlsx' due to error 'The system cannot find the file specified. (Exception from HRESULT: 0x80070002)'."}}}
+# Find the library by its actual URL
+PS C:\Users\SStoncelis> $SourceRoot = "/sites/Beacon/Shared Documents"
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> $SourceList = $Libraries | Where-Object {
+>>     $_.RootFolder.ServerRelativeUrl.TrimEnd("/") -eq $SourceRoot
+>> }
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> if (!$SourceList) {
+>>     Write-Host "`nCould not find library matching $SourceRoot" -ForegroundColor Red
+>>     return
+>> }
 
-Processing: Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx
+Could not find library matching /sites/Beacon/Shared Documents
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> Write-Host "`nFound library: $($SourceList.Title)" -ForegroundColor Green
 
-Confirm
-Copy file or folder '/sites/Beacon/Shared Documents/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12
-Edingbrough.docx' to '/sites/BeaconNew/Test/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12
-Edingbrough.docx'?
-[Y] Yes  [N] No  [S] Suspend  [?] Help (default is "Y"): y
-FAILED: /sites/Beacon/Shared Documents/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx
-{"odata.error":{"code":"-2147213249, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Failed to verify the existence of destination location at 'https://commlinksnorthern.sharepoint.com/sites/BeaconNew/Test/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx' due to error 'The system cannot find the file specified. (Exception from HRESULT: 0x80070002)'."}}}
+Found library:
+PS C:\Users\SStoncelis> Write-Host "Library ID: $($SourceList.Id)"
+Library ID:
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> # Retrieve all list items, including nested folders
+PS C:\Users\SStoncelis> $Items = Get-PnPListItem `
+>>     -List $SourceList.Id `
+>>     -PageSize 1000 `
+>>     -Fields "FileRef","FileLeafRef","FSObjType" `
+>>     -Connection $SourceConnection `
+>>     -ErrorAction Stop
+Get-PnPListItem:
+Line |
+   2 |      -List $SourceList.Id `
+     |            ~~~~~~~~~~~~~~
+     | Cannot bind argument to parameter 'List' because it is null.
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> $Files = @($Items | Where-Object { $_["FSObjType"] -eq 0 })
+PS C:\Users\SStoncelis> $Folders = @($Items | Where-Object { $_["FSObjType"] -eq 1 })
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> Write-Host "`n========== RESULTS ==========" -ForegroundColor Cyan
 
-Processing: Beacon House Files 1/1 Moorfield Grove/1 Moorfield Tenancy agreement.pdf
+========== RESULTS ==========
+PS C:\Users\SStoncelis> Write-Host "Library: $($SourceList.Title)"
+Library:
+PS C:\Users\SStoncelis> Write-Host "Total items: $($Items.Count)"
+Total items: 126
+PS C:\Users\SStoncelis> Write-Host "Files: $($Files.Count)"
+Files: 59
+PS C:\Users\SStoncelis> Write-Host "Folders: $($Folders.Count)"
+Folders: 67
+PS C:\Users\SStoncelis> Write-Host "============================="
+=============================
+PS C:\Users\SStoncelis>
+PS C:\Users\SStoncelis> $Files | Select-Object -First 20 |
+>>     ForEach-Object { Write-Host $_["FileRef"] }
+/sites/Beacon/Shared Documents/Beacon/Foundation Leeds - Master Spreadsheet.xlsx
+/sites/Beacon/Shared Documents/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx
+/sites/Beacon/Shared Documents/Beacon House Files 1/1 Moorfield Grove/1 Moorfield Tenancy agreement.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/12 Kelsall Place/12 Kelsall Tenancey aggreement.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/12 Kelsall Place/ID 12 Kelsall.jpeg
+/sites/Beacon/Shared Documents/Beacon House Files 1/12a Nowell Terrace/ID 12 Nowell.jpeg
+/sites/Beacon/Shared Documents/Beacon House Files 1/12a Nowell Terrace/12 Nowell- Tenancy Aggreement.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/16 Westbourne Street/ID 16 Westborne.jpeg
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat B, 21 Marley Place/Daniel Anderson tenancy agreement.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat D, 21 Marley Place/Daniel Anderson tenancy agreement.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/189b Hyde Park Road/189b Hyde park ID.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/189b Hyde Park Road/tenancy Agreement 189B Hyde Park Road.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat F, 21 Marley Place/Tenacy agreement Flat F 21 Marley P-M Zain Hussain.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/32 Aviary Grove/ID 32 Avariy.jpeg
+/sites/Beacon/Shared Documents/Beacon House Files 1/2 Cavalier Gate/ID 2 Cavailer.docx
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat 1, 8 Linden Road/ID 8 Linden Rd Flat 1.jpg
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat 1, 22 Linden Road/ID 22 Linden Flat 1.jpg
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat 1, 22 Linden Road/Tenancy agreement flat 1 Linden rd Aumiras.pdf
+/sites/Beacon/Shared Documents/Beacon House Files 1/Flat 3, 22 Linden Road/ID Flat 3 22 Linden .jpeg
+/sites/Beacon/Shared Documents/Beacon House Files 1/53 Bayswater Creasent/ID 53 Bayswater.jpeg
