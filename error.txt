@@ -1,1 +1,17 @@
-Copy failed: {"odata.error":{"code":"-2147213276, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Null value for source item at <ScrubbedUrl>"}}}
+Copy file or folder '/sites/Beacon/Shared Documents/Beacon/Foundation Leeds - Master Spreadsheet.xlsx' to
+'/sites/BeaconNew/Test/Beacon/Foundation Leeds - Master Spreadsheet.xlsx'?
+[Y] Yes  [N] No  [S] Suspend  [?] Help (default is "Y"): y
+FAILED: /sites/Beacon/Shared Documents/Beacon/Foundation Leeds - Master Spreadsheet.xlsx
+{"odata.error":{"code":"-2147213249, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Failed to verify the existence of destination location at 'https://commlinksnorthern.sharepoint.com/sites/BeaconNew/Test/Beacon/Foundation Leeds - Master Spreadsheet.xlsx' due to error 'The system cannot find the file specified. (Exception from HRESULT: 0x80070002)'."}}}
+
+Processing: Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx
+
+Confirm
+Copy file or folder '/sites/Beacon/Shared Documents/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12
+Edingbrough.docx' to '/sites/BeaconNew/Test/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12
+Edingbrough.docx'?
+[Y] Yes  [N] No  [S] Suspend  [?] Help (default is "Y"): y
+FAILED: /sites/Beacon/Shared Documents/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx
+{"odata.error":{"code":"-2147213249, Microsoft.SharePoint.Deployment.SPMigrationQosException","message":{"lang":"en-US","value":"Failed to verify the existence of destination location at 'https://commlinksnorthern.sharepoint.com/sites/BeaconNew/Test/Beacon House Files 1/12 Edinburgh Avenue/Tenancy Aggreement 12 Edingbrough.docx' due to error 'The system cannot find the file specified. (Exception from HRESULT: 0x80070002)'."}}}
+
+Processing: Beacon House Files 1/1 Moorfield Grove/1 Moorfield Tenancy agreement.pdf
