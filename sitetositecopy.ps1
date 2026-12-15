@@ -1,24 +1,40 @@
 
 # ============================================================
-# SharePoint Online - Site to Site Copy
+# SharePoint Online - Site to Site Migration
 # Beacon -> BeaconNew
-# PnP.PowerShell
+# Authentication: Entra ID App + Certificate
 # ============================================================
 
 # ---------------- CONFIGURATION -----------------------------
 
+# SharePoint sites
 $SourceSite = "https://commlinksnorthern.sharepoint.com/sites/Beacon"
 $DestinationSite = "https://commlinksnorthern.sharepoint.com/sites/BeaconNew"
 
+# Libraries
 $SourceLibrary = "Shared Documents"
 $DestinationLibrary = "Test"
 
+# Server-relative library paths
 $SourceLibraryRoot = "/sites/Beacon/Shared Documents"
 $DestinationLibraryRoot = "/sites/BeaconNew/Test"
 
+# Destination site-relative path for Resolve-PnPFolder
+$DestinationLibrarySiteRelative = "Test"
+
+# Entra ID application
+$ClientId = "YOUR-APPLICATION-CLIENT-ID"
+$Tenant = "commlinksnorthern.onmicrosoft.com"
+
+# Certificate
+$CertificatePath = "C:\Certificates\SharePointMigration.pfx"
+$CertificatePassword = Read-Host "Enter certificate password" -AsSecureString
+
+# Logging
 $LogFolder = "C:\Temp\SPMigration"
 $LogFile = Join-Path $LogFolder "CopyLog.csv"
 
+# Retry settings
 $MaxRetries = 3
 $RetryDelay = 5
 
@@ -26,20 +42,20 @@ $RetryDelay = 5
 
 $StartTime = Get-Date
 
-# Create log folder
-if (!(Test-Path $LogFolder)) {
-    New-Item -ItemType Directory -Path $LogFolder -Force |
-        Out-Null
-}
-
-# Results collection
-$Results = [System.Collections.Generic.List[object]]::new()
-
+# Counters
 $SuccessCount = 0
 $FailedCount = 0
 $SkippedCount = 0
 
-# ---------------- LOGGING -----------------------------------
+# Results
+$Results = [System.Collections.Generic.List[object]]::new()
+
+# ---------------- INITIALISE --------------------------------
+
+if (!(Test-Path $LogFolder)) {
+    New-Item -ItemType Directory -Path $LogFolder -Force |
+        Out-Null
+}
 
 function Write-Log {
     param(
@@ -74,32 +90,43 @@ function Export-Logs {
             -ErrorAction Stop
     }
     catch {
-        Write-Warning "Unable to export log: $($_.Exception.Message)"
+        Write-Warning "Log export failed: $($_.Exception.Message)"
     }
 }
 
 # ---------------- CONNECT -----------------------------------
 
 try {
-    Write-Host "`nConnecting to source..." -ForegroundColor Cyan
+
+    Write-Host "`nConnecting to source site..." -ForegroundColor Cyan
 
     $SourceConnection = Connect-PnPOnline `
         -Url $SourceSite `
-        -Interactive `
+        -ClientId $ClientId `
+        -Tenant $Tenant `
+        -CertificatePath $CertificatePath `
+        -CertificatePassword $CertificatePassword `
         -ReturnConnection `
         -ErrorAction Stop
 
-    Write-Host "Connecting to destination..." -ForegroundColor Cyan
+    Write-Host "Source connected." -ForegroundColor Green
+
+    Write-Host "`nConnecting to destination site..." -ForegroundColor Cyan
 
     $DestinationConnection = Connect-PnPOnline `
         -Url $DestinationSite `
-        -Interactive `
+        -ClientId $ClientId `
+        -Tenant $Tenant `
+        -CertificatePath $CertificatePath `
+        -CertificatePassword $CertificatePassword `
         -ReturnConnection `
         -ErrorAction Stop
 
-    Write-Host "Connected successfully." -ForegroundColor Green
+    Write-Host "Destination connected." -ForegroundColor Green
+
 }
 catch {
+
     Write-Host "Connection failed: $($_.Exception.Message)" -ForegroundColor Red
     return
 }
@@ -107,6 +134,9 @@ catch {
 # ---------------- VALIDATE LIBRARIES ------------------------
 
 try {
+
+    Write-Host "`nValidating libraries..." -ForegroundColor Cyan
+
     Get-PnPList -Identity $SourceLibrary `
         -Connection $SourceConnection `
         -ErrorAction Stop | Out-Null
@@ -115,9 +145,17 @@ try {
         -Connection $DestinationConnection `
         -ErrorAction Stop | Out-Null
 
+    # Verify destination root folder
+    Get-PnPFolder `
+        -Url $DestinationLibraryRoot `
+        -Connection $DestinationConnection `
+        -ErrorAction Stop | Out-Null
+
     Write-Host "Libraries validated." -ForegroundColor Green
+
 }
 catch {
+
     Write-Host "Library validation failed: $($_.Exception.Message)" -ForegroundColor Red
     return
 }
@@ -125,6 +163,7 @@ catch {
 # ---------------- RETRIEVE SOURCE FILES ---------------------
 
 try {
+
     Write-Host "`nRetrieving source files..." -ForegroundColor Cyan
 
     $Items = @(
@@ -137,17 +176,21 @@ try {
     )
 
     $Files = @(
-        $Items | Where-Object { $_["FSObjType"] -eq 0 }
+        $Items | Where-Object {
+            $_["FSObjType"] -eq 0
+        }
     )
 
-    Write-Host "Total items: $($Items.Count)"
+    Write-Host "Total list items: $($Items.Count)"
     Write-Host "Files found: $($Files.Count)" -ForegroundColor Green
 
     if ($Files.Count -eq 0) {
-        throw "No files found in source library. Stopping migration."
+        throw "No source files found. Migration stopped."
     }
+
 }
 catch {
+
     Write-Host "Source retrieval failed: $($_.Exception.Message)" -ForegroundColor Red
     return
 }
@@ -162,49 +205,68 @@ foreach ($File in $Files) {
     $CurrentFile++
 
     $SourceFile = $File["FileRef"]
+    $FileName = $File["FileLeafRef"]
 
-    Write-Host "`n[$CurrentFile/$TotalFiles] Processing: $SourceFile" -ForegroundColor Cyan
+    Write-Host "`n[$CurrentFile/$TotalFiles] $FileName" -ForegroundColor Cyan
 
-    # Calculate relative path
+    # Validate source path
     if (!$SourceFile.StartsWith(
-        $SourceLibraryRoot,
+        "$SourceLibraryRoot/",
         [System.StringComparison]::OrdinalIgnoreCase
     )) {
-        Write-Log $SourceFile "Skipped" "File outside source library root"
+
+        Write-Log $SourceFile "Skipped" "Outside source library root"
         $SkippedCount++
         continue
     }
 
+    # Calculate relative path
     $RelativePath = $SourceFile.Substring(
         $SourceLibraryRoot.Length
     ).TrimStart("/")
 
-    # Destination file and folder
-    $RelativeFolder = Split-Path $RelativePath -Parent
+    # Extract relative folder
+    $LastSlash = $RelativePath.LastIndexOf("/")
 
-    if ($RelativeFolder -and $RelativeFolder -ne ".") {
-        $DestinationFolder = "$DestinationLibraryRoot/$($RelativeFolder -replace '\\','/')"
+    if ($LastSlash -ge 0) {
+        $RelativeFolder = $RelativePath.Substring(0, $LastSlash)
     }
     else {
-        $DestinationFolder = $DestinationLibraryRoot
+        $RelativeFolder = ""
     }
 
-    $DestinationFile = "$DestinationFolder/$($File["FileLeafRef"])"
+    # Destination folder
+    if ($RelativeFolder) {
+
+        $DestinationFolder = "$DestinationLibraryRoot/$RelativeFolder"
+
+        $FolderToCreate = "$DestinationLibrarySiteRelative/$RelativeFolder"
+    }
+    else {
+
+        $DestinationFolder = $DestinationLibraryRoot
+
+        $FolderToCreate = $DestinationLibrarySiteRelative
+    }
+
+    # Destination file path
+    $DestinationFile = "$DestinationFolder/$FileName"
 
     $Success = $false
+
+    # ---------------- RETRY LOOP ----------------------------
 
     for ($Attempt = 1; $Attempt -le $MaxRetries; $Attempt++) {
 
         try {
 
-            # Create destination folders
+            # Create destination folder hierarchy
             Resolve-PnPFolder `
-                -SiteRelativePath $DestinationFolder `
+                -SiteRelativePath $FolderToCreate `
                 -Connection $DestinationConnection `
-                -ErrorAction Stop |
-                Out-Null
+                -ErrorAction Stop | Out-Null
 
-            # Copy file
+            # Server-side copy
             Copy-PnPFile `
                 -SourceUrl $SourceFile `
                 -TargetUrl $DestinationFolder `
@@ -220,13 +282,15 @@ foreach ($File in $Files) {
                 -ErrorAction Stop
 
             if (!$VerifiedFile) {
-                throw "Destination verification failed."
+                throw "Destination file verification failed."
             }
 
-            Write-Log $SourceFile "Success" "Copied and verified: $DestinationFile"
+            Write-Log $SourceFile "Success" `
+                "Copied and verified: $DestinationFile"
 
             $Success = $true
             $SuccessCount++
+
             break
 
         }
@@ -241,7 +305,7 @@ foreach ($File in $Files) {
 
                 $WaitTime = $RetryDelay * $Attempt
 
-                Write-Host "Waiting $WaitTime seconds before retry..." -ForegroundColor Yellow
+                Write-Host "Retrying in $WaitTime seconds..." -ForegroundColor Yellow
 
                 Start-Sleep -Seconds $WaitTime
             }
@@ -250,12 +314,13 @@ foreach ($File in $Files) {
 
     if (!$Success) {
 
-        Write-Log $SourceFile "Error" "Failed after $MaxRetries attempts"
+        Write-Log $SourceFile "Error" `
+            "Failed after $MaxRetries attempts"
 
         $FailedCount++
     }
 
-    # Save logs every 25 files
+    # Periodic logging
     if ($CurrentFile % 25 -eq 0) {
         Export-Logs
     }
@@ -269,7 +334,7 @@ $EndTime = Get-Date
 $Duration = $EndTime - $StartTime
 
 Write-Host "`n==================================================" -ForegroundColor Cyan
-Write-Host "                COPY SUMMARY"
+Write-Host "             MIGRATION SUMMARY"
 Write-Host "==================================================" -ForegroundColor Cyan
 
 Write-Host "Source:       $SourceSite"
@@ -284,7 +349,12 @@ Write-Host "Log file:     $LogFile"
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # Disconnect
-Disconnect-PnPOnline -Connection $SourceConnection
-Disconnect-PnPOnline -Connection $DestinationConnection
+if ($SourceConnection) {
+    Disconnect-PnPOnline -Connection $SourceConnection
+}
+
+if ($DestinationConnection) {
+    Disconnect-PnPOnline -Connection $DestinationConnection
+}
 
 Write-Host "`nMigration completed." -ForegroundColor Green
